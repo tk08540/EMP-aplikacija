@@ -6,29 +6,127 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import fri.emp.matchpointmobileapp.ui.theme.MatchPointMobileAppTheme
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import fri.emp.matchpointmobileapp.data.AuthRepository
+import fri.emp.matchpointmobileapp.data.TokenStorage
+import fri.emp.matchpointmobileapp.data.api.LoginRequest
+import fri.emp.matchpointmobileapp.data.api.OdjavaRequest
+import fri.emp.matchpointmobileapp.data.api.RetrofitClient
+import fri.emp.matchpointmobileapp.ui.screens.AboutUserScreen
+import fri.emp.matchpointmobileapp.ui.screens.LoginScreen
+import fri.emp.matchpointmobileapp.ui.screens.RegisterScreen
+import fri.emp.matchpointmobileapp.ui.screens.WelcomeScreen
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import okio.IOException
+import retrofit2.HttpException
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        RetrofitClient.initialize(applicationContext)
+
         setContent {
             MatchPointMobileAppTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    Greeting(
-                        name = "Android",
-                        modifier = Modifier.padding(innerPadding)
-                    )
+
+                //ustvarimo shrambo za zetone v keystore od androida
+                val tokenStorage = remember { TokenStorage(applicationContext) }
+
+                //ob zagonu prebermo shranjena žetona
+                var accessToken by remember { mutableStateOf(tokenStorage.getAccessToken()) }
+                var refreshToken by remember {mutableStateOf(tokenStorage.getRefreshToken())}
+
+
+                // če žeton obstaja odpremo glavni zaslon
+                var trenutniZaslon by remember{ mutableStateOf(if(accessToken != null) Screen.HOME else Screen.WELCOME) } //za navigacijo
+
+                // za login
+                var isLoading by remember { mutableStateOf(false) }
+                var errorMessage by remember { mutableStateOf<String?>(null) } //loh ga ni
+
+
+                val scope = rememberCoroutineScope()//za coroutine suspend funkcijo (ni
+                // za funkcije zvezi z auth
+                val authRepository = remember {
+                    AuthRepository(tokenStorage)
+                }
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    when(trenutniZaslon) {
+                        Screen.WELCOME -> WelcomeScreen(
+                            onLoginClick = {trenutniZaslon = Screen.LOGIN},
+                            onRegisterClick = {trenutniZaslon = Screen.REGISTER}
+                        )
+                        Screen.LOGIN -> LoginScreen(
+                            onLoginClick = {username, password ->
+                                scope.launch {
+                                    isLoading = true
+                                    errorMessage = null
+
+                                    try {
+                                        authRepository.prijava(username, password)
+                                        accessToken = tokenStorage.getAccessToken()
+                                        refreshToken = tokenStorage.getRefreshToken()
+
+                                        trenutniZaslon = Screen.HOME
+                                    } catch (e: HttpException) {
+                                        errorMessage = when(e.code()) {
+                                            401 -> "Napačno uporabniško ime ali geslo."
+                                            else -> "Napaka strežnika: ${e.code()}"
+                                        }
+                                    } catch (e: IOException) {
+                                        errorMessage = "Povezava s strežnikom ni mogoča"
+                                    } finally {
+                                        isLoading = false
+                                    }
+                                }
+                            },
+                            onRegisterClick = {trenutniZaslon = Screen.REGISTER},
+                            isLoading = isLoading,
+                            errorMessage = errorMessage
+                        )
+                        Screen.REGISTER -> RegisterScreen(
+                            onLoginClick = {trenutniZaslon = Screen.LOGIN},
+                            onRegisterClick = {}
+                        )
+                        Screen.HOME -> AboutUserScreen(
+                            onLogoutClick = {
+                                scope.launch {
+                                    authRepository.odjava()
+
+                                    accessToken = null
+                                    refreshToken = null
+                                    trenutniZaslon = Screen.WELCOME
+                                }
+                            }
+                        )
+
+                    }
                 }
             }
         }
     }
 }
+
+
+
+
 
 @Composable
 fun Greeting(name: String, modifier: Modifier = Modifier) {
