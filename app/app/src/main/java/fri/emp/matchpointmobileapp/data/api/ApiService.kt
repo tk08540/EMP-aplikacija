@@ -31,7 +31,21 @@ data class OdjavaRequest(
     val refresh: String
 )
 
-
+//registracija
+//zahteva
+data class RegistracijaRequest(
+    val username: String,
+    val email: String,
+    val telefon: String,
+    val password: String,
+    val password2: String
+)
+//odgovor
+data class RegistracijaResponse(
+    val username: String,
+    val email: String,
+    val telefon: String
+)
 interface ApiService {
     //definiramo kere funkcije naj retrofit klient uporablja
     @POST(ApiConfig.TOKEN_PATH)
@@ -59,6 +73,11 @@ interface ApiService {
     // vse rezervacije prijavljenega uporabnika (za oznako »Moje« v mreži)
     @GET("api/moje-rezervacije/")
     suspend fun mojeRezervacije(): List<RezervacijaDto>
+    //za registracijo
+    @POST(ApiConfig.REGISTER_PATH)
+    suspend fun registracija(
+        @Body zahteva: RegistracijaRequest
+    ): RegistracijaResponse
 
 }
 //retro fit povezava z streznikom

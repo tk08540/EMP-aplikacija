@@ -105,7 +105,32 @@ class MainActivity : ComponentActivity() {
                         )
                         Screen.REGISTER -> RegisterScreen(
                             onLoginClick = {trenutniZaslon = Screen.LOGIN},
-                            onRegisterClick = {}
+                            onRegisterClick = {username, email, telefon, password, password2 ->
+                                scope.launch {
+                                    isLoading = true
+                                    errorMessage = null
+                                    try {
+                                        authRepository.registracija(
+                                            username,
+                                            email,
+                                            telefon,
+                                            password,
+                                            password2
+                                        )
+                                        //te da na prijavo
+                                        trenutniZaslon = Screen.LOGIN
+
+                                    } catch (e: HttpException) {
+                                        errorMessage = "Registracija ni uspela. Preverite podatke"
+                                    } catch (e : IOException) {
+                                        errorMessage = "Povezava s strežnikom ni mogoča."
+                                    } finally {
+                                        isLoading = false
+                                    }
+                                }
+                            },
+                            isLoading = isLoading,
+                            errorMessage = errorMessage
                         )
                         Screen.HOME -> AboutUserScreen(
                             onLogoutClick = {

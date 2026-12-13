@@ -104,7 +104,13 @@ fun LoginScreen(
 
         Spacer(modifier = Modifier.height(Dimens.paddingLarge))
 
-
+        if (errorMessage != null) {
+            Text(
+                text = errorMessage,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+        Spacer(modifier = Modifier.height(Dimens.paddingSmall))
         Button(
             onClick = {onLoginClick(username, password)},
             enabled = username.isNotBlank() && password.isNotBlank() && !isLoading,
@@ -126,12 +132,7 @@ fun LoginScreen(
                 Text("Prijava")
             }
         }
-        if (errorMessage != null) {
-            Text(
-                text = errorMessage,
-                color = MaterialTheme.colorScheme.error
-            )
-        }
+
 
         Spacer(modifier = Modifier.height(Dimens.paddingSmall))
 
