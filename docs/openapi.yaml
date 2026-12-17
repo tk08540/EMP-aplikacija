@@ -1,0 +1,722 @@
+# REST API strežnika MatchPoint za mobilno aplikacijo.
+# Koda je v repozitoriju RIS_aplikacija, aplikacija Django `mobilni_api`
+# (Django REST Framework + djangorestframework-simplejwt).
+# Samodejno ustvarjena dokumentacija (Swagger) je na strežniku na /api/docs/.
+openapi: 3.0.3
+info:
+  title: MatchPoint REST API
+  version: 0.3.0
+  description: |
+    API za mobilno aplikacijo MatchPoint (rezervacija teniških igrišč).
+
+    **Avtentikacija (JWT):** `POST /api/token/` vrne dostopni žeton (`access`, velja 5 minut)
+    in osvežilni žeton (`refresh`, velja 1 dan). Aplikacija pošilja dostopni žeton v glavi
+    `Authorization: Bearer <access>`. Ko dostopni žeton poteče (401), aplikacija z
+    `POST /api/token/refresh/` dobi novega. Odjava (`POST /api/odjava/`) osvežilni žeton
+    razveljavi (blacklist).
+
+    **Napake** so v privzeti obliki Django REST Framework:
+    `{"detail": "..."}` (401, 403, 404), `{"polje": ["..."]}` ali
+    `{"non_field_errors": ["..."]}` (400 pri neveljavnih podatkih) oziroma `["..."]`
+    (400 pri napaki, ki jo sproži pogled).
+servers:
+  - url: http://10.0.2.2:8000
+    description: Lokalni razvoj (Django na računalniku, dostop iz Android emulatorja)
+  - url: https://web-production-99f89.up.railway.app
+    description: Produkcija (Railway)
+
+security:
+  - jwt: []
+
+tags:
+  - name: Avtentikacija
+  - name: Podatki
+  - name: Rezervacije
+  - name: Trener
+  - name: Administrator
+
+paths:
+  /api/registracija/:
+    post:
+      tags: [Avtentikacija]
+      summary: Registracija nove stranke (US-01)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Registracija' }
+      responses:
+        '201':
+          description: Račun ustvarjen (vloga »uporabnik«). Uporabnik se nato prijavi z /api/token/.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  username: { type: string }
+                  email: { type: string }
+                  telefon: { type: string }
+        '400':
+          description: Neveljavni podatki
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NapakePolj' }
+              examples:
+                zasedeno:
+                  value: { username: [A user with that username already exists.] }
+                gesli:
+                  value: { password2: [Gesli se ne ujemata] }
+
+  /api/token/:
+    post:
+      tags: [Avtentikacija]
+      summary: Prijava – vrne dostopni in osvežilni žeton (US-01)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, example: Tina }
+                password: { type: string, format: password }
+      responses:
+        '200':
+          description: Uspešna prijava
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ParZetonov' }
+        '401':
+          description: Napačno uporabniško ime ali geslo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Detail' }
+              example: { detail: No active account found with the given credentials }
+
+  /api/token/refresh/:
+    post:
+      tags: [Avtentikacija]
+      summary: Nov dostopni žeton z osvežilnim žetonom
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh]
+              properties:
+                refresh: { type: string }
+      responses:
+        '200':
+          description: Nov dostopni žeton
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access: { type: string }
+        '401':
+          description: Osvežilni žeton je potekel ali razveljavljen (odjava)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Detail' }
+              example: { detail: Token is blacklisted, code: token_not_valid }
+
+  /api/odjava/:
+    post:
+      tags: [Avtentikacija]
+      summary: Odjava – razveljavi osvežilni žeton (US-01)
+      description: Dostopni žeton velja še do izteka (največ 5 minut), aplikacija ga zato izbriše sama.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh]
+              properties:
+                refresh: { type: string }
+      responses:
+        '200':
+          description: Odjavljen (prazen objekt {})
+        '401':
+          description: Žeton je že razveljavljen
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Detail' }
+
+  /api/uporabnik/:
+    get:
+      tags: [Podatki]
+      summary: Podatki o prijavljenem uporabniku, tudi vloga
+      responses:
+        '200':
+          description: Prijavljeni uporabnik
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Uporabnik' }
+        '401': { $ref: '#/components/responses/Neprijavljen' }
+
+  /api/igrisca/:
+    get:
+      tags: [Podatki]
+      summary: Aktivna igrišča (US-02, US-06)
+      responses:
+        '200':
+          description: Seznam igrišč
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Igrisce' }
+        '401': { $ref: '#/components/responses/Neprijavljen' }
+
+  /api/oprema/:
+    get:
+      tags: [Podatki]
+      summary: Aktivna oprema (US-05, US-06)
+      responses:
+        '200':
+          description: Seznam opreme
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Oprema' }
+        '401': { $ref: '#/components/responses/Neprijavljen' }
+
+  /api/trenerji/:
+    get:
+      tags: [Podatki]
+      summary: Aktivni trenerji s ceno (US-04, US-06)
+      responses:
+        '200':
+          description: Seznam trenerjev
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Trener' }
+        '401': { $ref: '#/components/responses/Neprijavljen' }
+
+  /api/rezervacije/:
+    get:
+      tags: [Rezervacije]
+      summary: Aktivne rezervacije vseh uporabnikov na izbrani dan (US-02)
+      description: Vrne rezervacije s statusom potrjena ali cakajoca, razvrščene po igrišču in uri. Aplikacija iz njih izračuna mrežo terminov (algoritem 8.4).
+      parameters:
+        - name: datum
+          in: query
+          required: true
+          schema: { type: string, format: date, example: '2026-12-18' }
+      responses:
+        '200':
+          description: Seznam rezervacij (lahko prazen)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Rezervacija' }
+        '400':
+          description: Datum manjka ali ni v obliki YYYY-MM-DD
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SeznamNapak' }
+              example: [Datum je obvezen.]
+        '401': { $ref: '#/components/responses/Neprijavljen' }
+    post:
+      tags: [Rezervacije]
+      summary: Nova rezervacija (US-03, US-04, US-05)
+      description: Brez trenerja dobi status potrjena, s trenerjem cakajoca. Strežnik preveri prekrivanje na istem igrišču (algoritem 8.5).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NovaRezervacija' }
+      responses:
+        '201':
+          description: Rezervacija ustvarjena
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Rezervacija' }
+        '400':
+          description: Termin je zaseden ali so podatki neveljavni
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NapakePolj' }
+              examples:
+                zasedeno:
+                  value: { non_field_errors: [Izbrani termin je že zaseden. Izberi drugi termin] }
+                ure:
+                  value: { non_field_errors: [Končna ura mora biti poznejša od začetne ure] }
+        '401': { $ref: '#/components/responses/Neprijavljen' }
+
+  /api/moje-rezervacije/:
+    get:
+      tags: [Rezervacije]
+      summary: Vse rezervacije prijavljenega uporabnika, najnovejše najprej (US-07)
+      description: Vključuje tudi preklicane in zavrnjene; aplikacija jih filtrira po statusu.
+      responses:
+        '200':
+          description: Seznam rezervacij (lahko prazen)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Rezervacija' }
+        '401': { $ref: '#/components/responses/Neprijavljen' }
+
+  /api/rezervacije/{rezervacija_id}/preklic/:
+    post:
+      tags: [Rezervacije]
+      summary: Preklic lastne rezervacije (US-08)
+      parameters:
+        - $ref: '#/components/parameters/RezervacijaId'
+      responses:
+        '200':
+          description: Rezervacija preklicana
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sporocilo' }
+              example: { sporocilo: Rezervacija je bila uspešno preklicana. }
+        '400':
+          description: Rezervacija je že preklicana ali zavrnjena
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SeznamNapak' }
+              example: [Te rezervacije ni mogoče preklicati.]
+        '401': { $ref: '#/components/responses/Neprijavljen' }
+        '404': { $ref: '#/components/responses/NiNajdeno' }
+
+  /api/trener/zahteve/:
+    get:
+      tags: [Trener]
+      summary: Čakajoče zahteve in prihodnji potrjeni treningi (US-09)
+      responses:
+        '200':
+          description: Zahteve prijavljenega trenerja
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cakajoce:
+                    type: array
+                    items: { $ref: '#/components/schemas/Rezervacija' }
+                  potrjene:
+                    type: array
+                    items: { $ref: '#/components/schemas/Rezervacija' }
+        '401': { $ref: '#/components/responses/Neprijavljen' }
+        '403': { $ref: '#/components/responses/NiPravic' }
+
+  /api/trener/rezervacije/{rezervacija_id}/potrdi/:
+    post:
+      tags: [Trener]
+      summary: Potrditev zahteve za trening (US-10)
+      parameters:
+        - $ref: '#/components/parameters/RezervacijaId'
+      responses:
+        '200':
+          description: Status je zdaj potrjena
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OdlocitevTrenerja' }
+        '400':
+          description: Trener ima v tem času že potrjen trening
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SeznamNapak' }
+              example: [V tem terminu že imaš potrjen trening]
+        '403': { $ref: '#/components/responses/NiPravic' }
+        '404':
+          $ref: '#/components/responses/NiNajdeno'
+
+  /api/trener/rezervacije/{rezervacija_id}/zavrni/:
+    post:
+      tags: [Trener]
+      summary: Zavrnitev zahteve za trening (US-10)
+      parameters:
+        - $ref: '#/components/parameters/RezervacijaId'
+      responses:
+        '200':
+          description: Status je zdaj zavrnjena
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OdlocitevTrenerja' }
+        '403': { $ref: '#/components/responses/NiPravic' }
+        '404': { $ref: '#/components/responses/NiNajdeno' }
+
+  /api/trener/cena/:
+    get:
+      tags: [Trener]
+      summary: Cena na uro prijavljenega trenerja
+      responses:
+        '200':
+          description: Cena
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CenaTrenerja' }
+        '403': { $ref: '#/components/responses/NiPravic' }
+    patch:
+      tags: [Trener]
+      summary: Sprememba cene na uro (mora biti večja od 0)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CenaTrenerja' }
+      responses:
+        '200':
+          description: Posodobljeno
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CenaTrenerja' }
+        '400':
+          description: Neveljavna cena
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NapakePolj' }
+              example: { cena_ura: [Urna postavka mora biti večja od 0] }
+        '403': { $ref: '#/components/responses/NiPravic' }
+
+  /api/admin/igrisca/:
+    get:
+      tags: [Administrator]
+      summary: Vsa igrišča, tudi neaktivna (US-11)
+      responses:
+        '200':
+          description: Seznam igrišč
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Igrisce' }
+        '403': { $ref: '#/components/responses/NiPravic' }
+    post:
+      tags: [Administrator]
+      summary: Novo igrišče (US-11)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Igrisce' }
+      responses:
+        '201':
+          description: Ustvarjeno
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Igrisce' }
+        '400':
+          description: Neveljavni podatki
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NapakePolj' }
+        '403': { $ref: '#/components/responses/NiPravic' }
+
+  /api/admin/igrisca/{id}/:
+    get:
+      tags: [Administrator]
+      summary: Eno igrišče
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Igrišče
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Igrisce' }
+        '403': { $ref: '#/components/responses/NiPravic' }
+        '404': { $ref: '#/components/responses/NiNajdeno' }
+    patch:
+      tags: [Administrator]
+      summary: Sprememba igrišča, npr. aktivno ali cena (US-11)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Igrisce' }
+      responses:
+        '200':
+          description: Posodobljeno
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Igrisce' }
+        '400':
+          description: Neveljavni podatki
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NapakePolj' }
+        '403': { $ref: '#/components/responses/NiPravic' }
+        '404': { $ref: '#/components/responses/NiNajdeno' }
+
+  /api/admin/oprema/:
+    get:
+      tags: [Administrator]
+      summary: Vsa oprema, tudi neaktivna (US-11)
+      responses:
+        '200':
+          description: Seznam opreme
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Oprema' }
+        '403': { $ref: '#/components/responses/NiPravic' }
+    post:
+      tags: [Administrator]
+      summary: Nova oprema (US-11)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Oprema' }
+      responses:
+        '201':
+          description: Ustvarjeno
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Oprema' }
+        '400':
+          description: Neveljavni podatki
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NapakePolj' }
+        '403': { $ref: '#/components/responses/NiPravic' }
+
+  /api/admin/oprema/{id}/:
+    patch:
+      tags: [Administrator]
+      summary: Sprememba opreme (US-11)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Oprema' }
+      responses:
+        '200':
+          description: Posodobljeno
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Oprema' }
+        '400':
+          description: Neveljavni podatki
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NapakePolj' }
+        '403': { $ref: '#/components/responses/NiPravic' }
+        '404': { $ref: '#/components/responses/NiNajdeno' }
+
+  /api/admin/uporabniki/:
+    get:
+      tags: [Administrator]
+      summary: Vsi uporabniki, po abecedi (US-11)
+      responses:
+        '200':
+          description: Seznam uporabnikov
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Uporabnik' }
+        '403': { $ref: '#/components/responses/NiPravic' }
+
+  /api/admin/uporabniki/{id}/vloga/:
+    patch:
+      tags: [Administrator]
+      summary: Sprememba vloge v uporabnik ali trener (US-11)
+      description: Vloge administratorja ni mogoče spremeniti, prav tako ni mogoče nikogar narediti za administratorja.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role:
+                  type: string
+                  enum: [uporabnik, trener]
+      responses:
+        '200':
+          description: Posodobljeno
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  role: { type: string }
+        '400':
+          description: Nedovoljena vloga ali sprememba administratorja
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NapakePolj' }
+        '403': { $ref: '#/components/responses/NiPravic' }
+        '404': { $ref: '#/components/responses/NiNajdeno' }
+
+components:
+  securitySchemes:
+    jwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer }
+    RezervacijaId:
+      name: rezervacija_id
+      in: path
+      required: true
+      schema: { type: integer }
+
+  responses:
+    Neprijavljen:
+      description: Manjka dostopni žeton ali je potekel
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Detail' }
+          example: { detail: Authentication credentials were not provided. }
+    NiPravic:
+      description: Vloga uporabnika ne dovoljuje dejanja
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Detail' }
+          example: { detail: You do not have permission to perform this action. }
+    NiNajdeno:
+      description: Rezervacija ne obstaja, ne pripada uporabniku ali nima ustreznega statusa
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Detail' }
+          example: { detail: No Rezervacija matches the given query. }
+
+  schemas:
+    Detail:
+      type: object
+      properties:
+        detail: { type: string }
+        code: { type: string }
+    NapakePolj:
+      type: object
+      description: Napake po poljih; splošne napake so v non_field_errors
+      additionalProperties:
+        type: array
+        items: { type: string }
+    SeznamNapak:
+      type: array
+      items: { type: string }
+    Sporocilo:
+      type: object
+      properties:
+        sporocilo: { type: string }
+
+    Registracija:
+      type: object
+      required: [username, password, password2]
+      properties:
+        username: { type: string, maxLength: 150 }
+        email: { type: string, format: email }
+        telefon: { type: string, maxLength: 20 }
+        password: { type: string, format: password }
+        password2: { type: string, format: password, description: Ponovitev gesla }
+
+    ParZetonov:
+      type: object
+      properties:
+        access: { type: string, description: 'Dostopni žeton (JWT), velja 5 minut' }
+        refresh: { type: string, description: 'Osvežilni žeton (JWT), velja 1 dan' }
+
+    Uporabnik:
+      type: object
+      properties:
+        id: { type: integer }
+        username: { type: string }
+        email: { type: string }
+        telefon: { type: string }
+        role:
+          type: string
+          enum: [uporabnik, trener, administrator]
+
+    Igrisce:
+      type: object
+      properties:
+        id: { type: integer, readOnly: true }
+        ime: { type: string, maxLength: 50, example: Igrišče 1 }
+        povrsina:
+          type: string
+          enum: [pesek, trava, trda]
+        aktivno: { type: boolean }
+        cena_ura: { type: string, format: decimal, example: '10.00', description: Cena na uro v EUR (decimalno število kot niz) }
+
+    Oprema:
+      type: object
+      properties:
+        id: { type: integer, readOnly: true }
+        ime: { type: string, maxLength: 100, example: Lopar }
+        kolicina: { type: integer, minimum: 0, example: 10 }
+        cena_ura: { type: string, format: decimal, example: '3.50' }
+        aktivno: { type: boolean }
+
+    Trener:
+      type: object
+      properties:
+        id: { type: integer }
+        username: { type: string, example: TrenerMiha }
+        telefon: { type: string }
+        cena_ura: { type: string, format: decimal, example: '45.00' }
+
+    CenaTrenerja:
+      type: object
+      required: [cena_ura]
+      properties:
+        cena_ura: { type: string, format: decimal, example: '45.00' }
+
+    NovaRezervacija:
+      type: object
+      required: [igrisca, datum, ura_zacetek, ura_konec]
+      properties:
+        igrisca: { type: integer, description: id igrišča }
+        datum: { type: string, format: date, example: '2026-12-18' }
+        ura_zacetek: { type: string, example: '10:00' }
+        ura_konec: { type: string, example: '12:00' }
+        trener: { type: integer, nullable: true, description: id trenerja (neobvezno) }
+        oprema:
+          type: array
+          description: id-ji opreme (neobvezno)
+          items: { type: integer }
+
+    Rezervacija:
+      type: object
+      properties:
+        id: { type: integer }
+        igrisca: { type: integer, description: id igrišča }
+        datum: { type: string, format: date, example: '2026-12-18' }
+        ura_zacetek: { type: string, example: '10:00:00' }
+        ura_konec: { type: string, example: '12:00:00' }
+        trener: { type: integer, nullable: true }
+        oprema:
+          type: array
+          items: { type: integer }
+        status:
+          type: string
+          enum: [potrjena, cakajoca, zavrnjena, preklicana]
+        ustvarjena: { type: string, format: date-time }
+
+    OdlocitevTrenerja:
+      type: object
+      properties:
+        sporocilo: { type: string, example: Trening je bil uspešno potrjen. }
+        rezervacija: { $ref: '#/components/schemas/Rezervacija' }

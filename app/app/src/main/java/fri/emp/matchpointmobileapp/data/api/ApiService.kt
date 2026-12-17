@@ -9,7 +9,9 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
 import retrofit2.http.Body
+import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.Query
 
 //prijava
 //podatki ki jih posiljamo
@@ -42,6 +44,21 @@ interface ApiService {
     suspend fun odjava(
         @Body zahteva: OdjavaRequest
     ): Response<Unit> //ze pretvorjeni objekti  retrofit2.response
+
+    // ---------- Termini (US-02) ----------
+    // Razredi IgrisceDto in RezervacijaDto so v TerminiModeli.kt
+
+    // vsa aktivna igrišča
+    @GET("api/igrisca/")
+    suspend fun igrisca(): List<IgrisceDto>
+
+    // aktivne rezervacije (potrjene in čakajoče) vseh uporabnikov na izbrani dan, datum = "2026-12-18"
+    @GET("api/rezervacije/")
+    suspend fun rezervacije(@Query("datum") datum: String): List<RezervacijaDto>
+
+    // vse rezervacije prijavljenega uporabnika (za oznako »Moje« v mreži)
+    @GET("api/moje-rezervacije/")
+    suspend fun mojeRezervacije(): List<RezervacijaDto>
 
 }
 //retro fit povezava z streznikom

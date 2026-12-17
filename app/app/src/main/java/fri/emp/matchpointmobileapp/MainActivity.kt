@@ -1,6 +1,7 @@
 package fri.emp.matchpointmobileapp
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -28,6 +29,7 @@ import fri.emp.matchpointmobileapp.data.api.RetrofitClient
 import fri.emp.matchpointmobileapp.ui.screens.AboutUserScreen
 import fri.emp.matchpointmobileapp.ui.screens.LoginScreen
 import fri.emp.matchpointmobileapp.ui.screens.RegisterScreen
+import fri.emp.matchpointmobileapp.ui.screens.TerminiScreen
 import fri.emp.matchpointmobileapp.ui.screens.WelcomeScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -52,7 +54,7 @@ class MainActivity : ComponentActivity() {
 
 
                 // če žeton obstaja odpremo glavni zaslon
-                var trenutniZaslon by remember{ mutableStateOf(if(accessToken != null) Screen.HOME else Screen.WELCOME) } //za navigacijo
+                var trenutniZaslon by remember{ mutableStateOf(if(accessToken != null) Screen.TERMINI else Screen.WELCOME) } //za navigacijo; prijavljen uporabnik začne na zaslonu Termini
 
                 // za login
                 var isLoading by remember { mutableStateOf(false) }
@@ -84,7 +86,7 @@ class MainActivity : ComponentActivity() {
                                         accessToken = tokenStorage.getAccessToken()
                                         refreshToken = tokenStorage.getRefreshToken()
 
-                                        trenutniZaslon = Screen.HOME
+                                        trenutniZaslon = Screen.TERMINI // po prijavi odpremo mrežo terminov
                                     } catch (e: HttpException) {
                                         errorMessage = when(e.code()) {
                                             401 -> "Napačno uporabniško ime ali geslo."
@@ -114,6 +116,26 @@ class MainActivity : ComponentActivity() {
                                     refreshToken = null
                                     trenutniZaslon = Screen.WELCOME
                                 }
+                            }
+                        )
+                        Screen.TERMINI -> TerminiScreen(
+                            onOdjavaClick = {
+                                // enaka odjava kot na zaslonu HOME
+                                scope.launch {
+                                    authRepository.odjava()
+
+                                    accessToken = null
+                                    refreshToken = null
+                                    trenutniZaslon = Screen.WELCOME
+                                }
+                            },
+                            onProstTerminClick = { igrisceId, datum, ura ->
+                                // TODO (US-03): odpri zaslon za novo rezervacijo
+                                Toast.makeText(
+                                    applicationContext,
+                                    "Izbran termin: igrišče $igrisceId, $datum ob $ura",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         )
 
