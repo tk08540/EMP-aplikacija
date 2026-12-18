@@ -33,8 +33,16 @@ import fri.emp.matchpointmobileapp.ui.screens.TerminiScreen
 import fri.emp.matchpointmobileapp.ui.screens.WelcomeScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import okio.IOException
+
 import retrofit2.HttpException
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.Alignment
+import fri.emp.matchpointmobileapp.data.api.UporabnikResponse
+import fri.emp.matchpointmobileapp.ui.screens.MainScreen
+import java.io.IOException
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,7 +62,7 @@ class MainActivity : ComponentActivity() {
 
 
                 // če žeton obstaja odpremo glavni zaslon
-                var trenutniZaslon by remember{ mutableStateOf(if(accessToken != null) Screen.TERMINI else Screen.WELCOME) } //za navigacijo; prijavljen uporabnik začne na zaslonu Termini
+                var trenutniZaslon by remember{ mutableStateOf(if(accessToken != null) Screen.HOME else Screen.WELCOME) } //za navigacijo; prijavljen uporabnik začne na zaslonu Termini
 
                 // za login
                 var isLoading by remember { mutableStateOf(false) }
@@ -66,6 +74,43 @@ class MainActivity : ComponentActivity() {
                 val authRepository = remember {
                     AuthRepository(tokenStorage)
                 }
+
+
+                //za uporabnika
+                var uporabnik by remember { mutableStateOf<UporabnikResponse?>(null) }
+                var nalaganjeUporabnika by remember { mutableStateOf(false) }
+
+                var napakaUporabnika by remember { mutableStateOf<String?>(null) }
+
+                LaunchedEffect(accessToken) { //ko se spremeni se izvede api klic da dobi informacije o uporabniku
+                    if (accessToken != null) {
+                        nalaganjeUporabnika = true
+                        napakaUporabnika = null
+
+                        try {
+                            uporabnik = authRepository.pridobiUporabnika() //poskusimo dobiti uporabnika
+                            trenutniZaslon = Screen.HOME
+                        } catch (e: HttpException){
+                            if (e.code() == 401) {
+                                tokenStorage.clearTokens()
+                                accessToken = null
+                                refreshToken = null
+                                uporabnik = null
+                                trenutniZaslon = Screen.WELCOME
+                            } else {
+                                napakaUporabnika = "Napaka strežnika: ${e.code()}"
+                            }
+                        } catch (e: IOException) {
+                            napakaUporabnika = "Povezava s strežnikom ni mogoča."
+
+                        } finally {
+                            nalaganjeUporabnika = false
+                        }
+                    } else {
+                        uporabnik = null
+                    }
+                }
+
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -86,7 +131,7 @@ class MainActivity : ComponentActivity() {
                                         accessToken = tokenStorage.getAccessToken()
                                         refreshToken = tokenStorage.getRefreshToken()
 
-                                        trenutniZaslon = Screen.TERMINI // po prijavi odpremo mrežo terminov
+                                        trenutniZaslon = Screen.HOME // po prijavi odpremo mrežo terminov
                                     } catch (e: HttpException) {
                                         errorMessage = when(e.code()) {
                                             401 -> "Napačno uporabniško ime ali geslo."
@@ -132,37 +177,44 @@ class MainActivity : ComponentActivity() {
                             isLoading = isLoading,
                             errorMessage = errorMessage
                         )
-                        Screen.HOME -> AboutUserScreen(
-                            onLogoutClick = {
-                                scope.launch {
-                                    authRepository.odjava()
+                        //ko pride v aplikacijo
+                        Screen.HOME -> {
+                            if (uporabnik != null) {
+                                MainScreen (
+                                    uporabnik = uporabnik!!,
+                                    onLogoutClick = {
+                                        scope.launch {
+                                            authRepository.odjava()
 
-                                    accessToken = null
-                                    refreshToken = null
-                                    trenutniZaslon = Screen.WELCOME
+                                            accessToken = null
+                                            refreshToken = null
+                                            uporabnik = null
+                                            trenutniZaslon = Screen.WELCOME
+                                        }
+                                    },
+                                    onProstTerminClick = { igrisceId, datum, ura ->
+                                        // TODO (US-03): odpri zaslon za novo rezervacijo
+                                        Toast.makeText(
+                                            applicationContext,
+                                            "Izbran termin: igrišče $igrisceId, $datum ob $ura",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                )
+                            } else if (nalaganjeUporabnika) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator()
                                 }
+                            } else{
+                                Text(
+                                    text = napakaUporabnika ?: "Pridobivanje podatkov uporabnika ni uspelo."
+                                )
                             }
-                        )
-                        Screen.TERMINI -> TerminiScreen(
-                            onOdjavaClick = {
-                                // enaka odjava kot na zaslonu HOME
-                                scope.launch {
-                                    authRepository.odjava()
+                            }
 
-                                    accessToken = null
-                                    refreshToken = null
-                                    trenutniZaslon = Screen.WELCOME
-                                }
-                            },
-                            onProstTerminClick = { igrisceId, datum, ura ->
-                                // TODO (US-03): odpri zaslon za novo rezervacijo
-                                Toast.makeText(
-                                    applicationContext,
-                                    "Izbran termin: igrišče $igrisceId, $datum ob $ura",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        )
 
                     }
                 }

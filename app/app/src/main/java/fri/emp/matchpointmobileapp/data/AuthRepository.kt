@@ -5,6 +5,7 @@ import fri.emp.matchpointmobileapp.data.api.LoginRequest
 import fri.emp.matchpointmobileapp.data.api.OdjavaRequest
 import fri.emp.matchpointmobileapp.data.api.RegistracijaRequest
 import fri.emp.matchpointmobileapp.data.api.RetrofitClient
+import fri.emp.matchpointmobileapp.data.api.UporabnikResponse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import okio.IOException
@@ -68,4 +69,7 @@ class AuthRepository(
         )
     }
 
+    suspend fun pridobiUporabnika(): UporabnikResponse {
+        return RetrofitClient.api.pridobiUporabnika()
+    }
 }

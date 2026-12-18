@@ -46,6 +46,14 @@ data class RegistracijaResponse(
     val email: String,
     val telefon: String
 )
+
+data class UporabnikResponse(
+    val id: Int,
+    val username: String,
+    val email: String,
+    val telefon: String,
+    val role: String
+)
 interface ApiService {
     //definiramo kere funkcije naj retrofit klient uporablja
     @POST(ApiConfig.TOKEN_PATH)
@@ -79,6 +87,8 @@ interface ApiService {
         @Body zahteva: RegistracijaRequest
     ): RegistracijaResponse
 
+    @GET("api/uporabnik/")
+    suspend fun pridobiUporabnika(): UporabnikResponse
 }
 //retro fit povezava z streznikom
 object RetrofitClient{
